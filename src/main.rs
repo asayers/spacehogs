@@ -1,12 +1,30 @@
 use anyhow::Result;
+use bpaf::Bpaf;
 use serde::{
     Deserialize, Deserializer,
     de::{EnumAccess, MapAccess, SeqAccess, Visitor},
 };
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fs::File, path::PathBuf, sync::OnceLock};
+
+#[derive(Bpaf, Clone)]
+#[bpaf(options, fallback_to_usage)]
+struct Opts {
+    #[bpaf(short, long, fallback(1024))]
+    min_size: usize,
+    #[bpaf(positional("PATH"))]
+    file: Option<PathBuf>,
+}
+
+static MIN_SIZE: OnceLock<usize> = OnceLock::new();
 
 pub fn main() -> Result<()> {
-    let breakdown: Breakdown = ron::de::from_reader(std::io::stdin())?;
+    let opts = opts().run();
+    MIN_SIZE.set(opts.min_size).unwrap();
+    let input: Box<dyn std::io::Read> = match opts.file {
+        Some(path) => Box::new(File::open(path)?),
+        None => Box::new(std::io::stdin()),
+    };
+    let breakdown: Breakdown = ron::de::from_reader(input)?;
     match breakdown {
         Breakdown::Leaf(x) => println!("{x}"),
         Breakdown::Map(xs) => {
@@ -17,8 +35,6 @@ pub fn main() -> Result<()> {
     }
     Ok(())
 }
-
-const SMALL: usize = 1024;
 
 #[derive(Debug)]
 enum Breakdown {
@@ -160,7 +176,7 @@ impl<'de> Deserialize<'de> for Breakdown {
                         }
                         Breakdown::Map(xs) => {
                             for (k, v) in xs {
-                                if v > SMALL {
+                                if v > *MIN_SIZE.get().unwrap() {
                                     node.insert(format!("[{n}].{k}"), v);
                                 } else {
                                     sum_small += v;
@@ -196,7 +212,7 @@ impl<'de> Deserialize<'de> for Breakdown {
                             let s = ksize / xs.len().max(1);
                             for (k2, x) in xs {
                                 let s = s + x;
-                                if s > SMALL {
+                                if s > *MIN_SIZE.get().unwrap() {
                                     node.insert(format!("{k}.{k2}"), s);
                                 } else {
                                     n_small += 1;
@@ -206,7 +222,7 @@ impl<'de> Deserialize<'de> for Breakdown {
                         }
                         Breakdown::Leaf(x) => {
                             let s = x + ksize;
-                            if s > SMALL {
+                            if s > *MIN_SIZE.get().unwrap() {
                                 node.insert(k, s);
                             } else {
                                 n_small += 1;
