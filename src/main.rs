@@ -5,20 +5,25 @@ use anyhow::Result;
 use bpaf::Bpaf;
 use std::{fs::File, path::PathBuf};
 
+/// Shows how much space is taken up by which parts of the file
 #[derive(Bpaf, Clone)]
 #[bpaf(options, fallback_to_usage)]
 struct Opts {
     #[bpaf(external, optional)]
     format: Option<Format>,
-    #[bpaf(short, long, fallback(1024))]
+    /// Paths smaller than this will be coalesced
+    #[bpaf(short, long, fallback(1024), argument("BYTES"), display_fallback)]
     min_size: usize,
+    /// File to read (reads from stdin if omitted)
     #[bpaf(positional("PATH"))]
     file: Option<PathBuf>,
 }
 
 #[derive(Clone, Bpaf)]
 enum Format {
+    /// Parse input as RON
     Ron,
+    /// Parse input as JSON (default)
     Json,
 }
 
