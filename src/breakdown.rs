@@ -13,6 +13,21 @@ pub enum Breakdown {
     Map(BTreeMap<String, usize>),
 }
 
+impl std::ops::Add<usize> for Breakdown {
+    type Output = Breakdown;
+
+    fn add(self, rhs: usize) -> Self::Output {
+        match self {
+            Breakdown::Leaf(x) => Breakdown::Leaf(x + rhs),
+            Breakdown::Map(mut xs) => {
+                let share = rhs / xs.len().max(1);
+                xs.values_mut().for_each(|x| *x += share);
+                Breakdown::Map(xs)
+            }
+        }
+    }
+}
+
 impl<'de> Deserialize<'de> for Breakdown {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -66,25 +81,25 @@ impl<'de> Deserialize<'de> for Breakdown {
                 Ok(Breakdown::Leaf(8))
             }
             fn visit_char<E>(self, _: char) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(2))
+                Ok(Breakdown::Leaf(4))
             }
             fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(v.len()))
+                Ok(Breakdown::Leaf(8 + v.len()))
             }
             fn visit_borrowed_str<E>(self, v: &'de str) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(v.len()))
+                Ok(Breakdown::Leaf(8 + v.len()))
             }
             fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(v.len()))
+                Ok(Breakdown::Leaf(8 + v.len()))
             }
             fn visit_bytes<E>(self, v: &[u8]) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(v.len()))
+                Ok(Breakdown::Leaf(8 + v.len()))
             }
             fn visit_borrowed_bytes<E>(self, v: &'de [u8]) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(v.len()))
+                Ok(Breakdown::Leaf(8 + v.len()))
             }
             fn visit_byte_buf<E>(self, v: Vec<u8>) -> Result<Self::Value, E> {
-                Ok(Breakdown::Leaf(v.len()))
+                Ok(Breakdown::Leaf(8 + v.len()))
             }
             fn visit_none<E>(self) -> Result<Self::Value, E> {
                 Ok(Breakdown::Leaf(1))
@@ -93,7 +108,7 @@ impl<'de> Deserialize<'de> for Breakdown {
             where
                 D: Deserializer<'de>,
             {
-                deserializer.deserialize_any(self)
+                Ok(deserializer.deserialize_any(self)? + 1)
             }
             fn visit_unit<E>(self) -> Result<Self::Value, E> {
                 Ok(Breakdown::Leaf(0))
@@ -136,7 +151,8 @@ impl<'de> Deserialize<'de> for Breakdown {
                 } else if n_small > 0 {
                     node.insert(format!("[..({n_small})]"), sum_small);
                 }
-                Ok(Breakdown::Map(node))
+                let len_field = 8;
+                Ok(Breakdown::Map(node) + len_field)
             }
             fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
             where
@@ -178,7 +194,8 @@ impl<'de> Deserialize<'de> for Breakdown {
                 if n_small > 0 {
                     node.insert(format!("{{..({n_small})}}"), sum_small);
                 }
-                Ok(Breakdown::Map(node))
+                let len_field = 8;
+                Ok(Breakdown::Map(node) + len_field)
             }
             fn visit_enum<A>(self, _data: A) -> Result<Self::Value, A::Error>
             where
@@ -196,7 +213,7 @@ impl<'de> Deserialize<'de> for Breakdown {
 fn ron_size(x: &ron::Value) -> usize {
     match x {
         ron::Value::Bool(_) => 1,
-        ron::Value::Char(_) => 2,
+        ron::Value::Char(_) => 4,
         ron::Value::Map(xs) => xs.iter().map(|(k, v)| ron_size(k) + ron_size(v)).sum(),
         ron::Value::Number(x) => match x {
             ron::Number::I8(_) => 1,
@@ -209,13 +226,13 @@ fn ron_size(x: &ron::Value) -> usize {
             ron::Number::U64(_) => 8,
             ron::Number::F32(_) => 4,
             ron::Number::F64(_) => 8,
-            _ => 0,
+            _ => 16,
         },
         ron::Value::Option(None) => 1,
-        ron::Value::Option(Some(x)) => ron_size(x),
-        ron::Value::String(xs) => xs.len(),
-        ron::Value::Bytes(xs) => xs.len(),
-        ron::Value::Seq(xs) => xs.iter().map(ron_size).sum(),
+        ron::Value::Option(Some(x)) => 1 + ron_size(x),
+        ron::Value::String(xs) => 8 + xs.len(),
+        ron::Value::Bytes(xs) => 8 + xs.len(),
+        ron::Value::Seq(xs) => 8 + xs.iter().map(ron_size).sum::<usize>(),
         ron::Value::Unit => 0,
     }
 }
