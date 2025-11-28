@@ -2,6 +2,8 @@
 name = "spacehogs"
 version = "0.1.0"
 edition = "2024"
+authors = ["Alex Sayers <alex@asayers.com>"]
+license = "Unlicense"
 
 [dependencies]
 anyhow = "1.0.100"
